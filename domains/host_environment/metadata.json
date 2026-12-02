@@ -1,0 +1,25 @@
+{
+  "name": "host_environment",
+  "version": "1.0.0",
+  "framework": "go",
+  "bounded_context": "Execution host profiles (localhost vs SSH cloud runner), container runtime, and tool availability probes",
+  "deployment": {
+    "mode": "local",
+    "persistence": {
+      "local": "sqlite",
+      "network": "postgresql"
+    }
+  },
+  "exports": {
+    "commands": ["RegisterHost"],
+    "queries": ["ProbeEnvironment", "GetHostConnectionSpec", "ListHosts"],
+    "events": ["EnvironmentProbed"]
+  },
+  "dependencies": [
+    {
+      "domain": "secrets",
+      "version": "1.0.0",
+      "consumes": ["ResolveSecretRef"]
+    }
+  ]
+}
