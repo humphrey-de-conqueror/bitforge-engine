@@ -62,7 +62,7 @@ func TestDomainBoundariesAndMetadata(t *testing.T) {
 			}
 			for _, imp := range fileAST.Imports {
 				importPath := strings.Trim(imp.Path.Value, `"`)
-				const prefix = "github.com/humphrey-de-conqueror/bitforge-backend/domains/"
+				const prefix = "github.com/humphrey-de-conqueror/bitforge-engine/domains/"
 				if !strings.HasPrefix(importPath, prefix) {
 					continue
 				}

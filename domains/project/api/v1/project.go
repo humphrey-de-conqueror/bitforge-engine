@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	secretsv1 "github.com/humphrey-de-conqueror/bitforge-backend/domains/secrets/api/v1"
-	catalogv1 "github.com/humphrey-de-conqueror/bitforge-backend/domains/stack_catalog/api/v1"
+	secretsv1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/secrets/api/v1"
+	catalogv1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/stack_catalog/api/v1"
 )
 
 type KconfigOverride struct {

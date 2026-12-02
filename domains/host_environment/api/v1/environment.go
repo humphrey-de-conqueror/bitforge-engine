@@ -2,7 +2,7 @@ package v1
 
 import (
 	"context"
-	secretsv1 "github.com/humphrey-de-conqueror/bitforge-backend/domains/secrets/api/v1"
+	secretsv1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/secrets/api/v1"
 )
 
 type HostKind string

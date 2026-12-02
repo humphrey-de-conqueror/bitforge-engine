@@ -5,7 +5,7 @@ import (
 	"io"
 	"time"
 
-	secretsv1 "github.com/humphrey-de-conqueror/bitforge-backend/domains/secrets/api/v1"
+	secretsv1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/secrets/api/v1"
 )
 
 type ArtifactManifest struct {
