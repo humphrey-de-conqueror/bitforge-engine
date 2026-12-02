@@ -1,0 +1,30 @@
+{
+  "name": "project",
+  "version": "1.0.0",
+  "framework": "go",
+  "bounded_context": "Mutable user workspace profiles, Kconfig symbol diffs, fragments, patches, DTS overlays, bootloader settings, and BuildSpecSnapshot synthesis",
+  "deployment": {
+    "mode": "local",
+    "persistence": {
+      "local": "sqlite",
+      "network": "postgresql"
+    }
+  },
+  "exports": {
+    "commands": ["SaveProjectProfile", "ResolveBuildSpec"],
+    "queries": ["GetProjectProfile", "ListProjectProfiles"],
+    "events": ["BuildSpecResolved"]
+  },
+  "dependencies": [
+    {
+      "domain": "stack_catalog",
+      "version": "1.0.0",
+      "consumes": ["GetBoardSpec", "GetStackPlugin"]
+    },
+    {
+      "domain": "secrets",
+      "version": "1.0.0",
+      "consumes": []
+    }
+  ]
+}
