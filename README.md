@@ -1,11 +1,11 @@
 # BitForge Engine
 
-The execution control plane, hardware orchestrator, and MCP server for **BitForge**.
+A standalone execution control plane, hardware orchestrator, and MCP server for **BitForge**.
 
-Built in Go using **Domain-Driven Design by package** (`domains/<name>/`), BitForge Engine runs as a single binary that simultaneously serves:
-1. **HTTP REST & SSE Gateway (`/api/v1/*`)** for the BitForge React GUI
+Built in Go using **Domain-Driven Design by package** (`domains/<name>/`), BitForge Engine runs completely independently on any workstation, build server, or cloud VM. Remote frontends (such as the BitForge web GUI) or AI agents connect to it by pointing at its IP/domain and port:
+1. **HTTP REST & SSE Gateway (`/api/v1/*`)** for remote or local GUI clients
 2. **Model Context Protocol Server (`/mcp` over HTTP JSON-RPC 2.0, or `--stdio`)** for AI agents with two-tier safety gates and audit logging
-3. **Static Frontend Hosting (`/`)** when pointed at a built `frontend/dist` bundle
+3. **Health Check (`/healthz`)** for liveness probes and frontend connection verification
 
 ---
 
@@ -31,14 +31,14 @@ Built in Go using **Domain-Driven Design by package** (`domains/<name>/`), BitFo
 go test -v ./...
 ```
 
-### 2. Start the Unified Server (GUI + REST/SSE API + HTTP MCP)
+### 2. Start the Standalone Engine (HTTP API + HTTP MCP)
 ```bash
-go run ./deploy/cmd/bitforge --addr=:8080 --ui=../frontend/dist
+go run ./deploy/cmd/bitforge --addr=:8080
 ```
-* **React GUI:** `http://localhost:8080/`
-* **REST API:** `http://localhost:8080/api/v1/`
-* **Live Event Stream (SSE):** `http://localhost:8080/api/v1/events/stream`
-* **MCP JSON-RPC Endpoint:** `POST http://localhost:8080/mcp`
+* **Health Check:** `GET http://<host>:8080/healthz`
+* **REST API:** `http://<host>:8080/api/v1/`
+* **Live Event Stream (SSE):** `GET http://<host>:8080/api/v1/events/stream`
+* **MCP JSON-RPC Endpoint:** `POST http://<host>:8080/mcp`
 
 ### 3. Run in Dedicated MCP Stdio Mode (Optional Subprocess Mode)
 ```bash
@@ -64,7 +64,7 @@ bitforge-engine/
 ├── deploy/
 │   └── cmd/
 │       └── bitforge/
-│           └── main.go                  # Composition root wiring all 8 domains, HTTP gateway, MCP & UI
+│           └── main.go                  # Composition root wiring all 8 domains, HTTP gateway & MCP
 ├── domains/
 │   ├── secrets/
 │   │   ├── metadata.json
