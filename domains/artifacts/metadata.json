@@ -1,0 +1,25 @@
+{
+  "name": "artifacts",
+  "version": "1.0.0",
+  "framework": "go",
+  "bounded_context": "Immutable firmware image storage, SHA-256 digests, cryptographic signing, and SPDX SBOM metadata",
+  "deployment": {
+    "mode": "local",
+    "persistence": {
+      "local": "sqlite",
+      "network": "postgresql"
+    }
+  },
+  "exports": {
+    "commands": ["PublishArtifact"],
+    "queries": ["GetArtifact", "ListArtifacts", "OpenArtifactBinary"],
+    "events": ["ArtifactPublished"]
+  },
+  "dependencies": [
+    {
+      "domain": "secrets",
+      "version": "1.0.0",
+      "consumes": ["ResolveSecretRef"]
+    }
+  ]
+}
