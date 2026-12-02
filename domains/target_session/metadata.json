@@ -1,0 +1,27 @@
+{
+  "name": "target_session",
+  "version": "1.0.0",
+  "framework": "go",
+  "bounded_context": "Long-lived interactive target sessions (QEMU PTY, physical UART serial, GDB/SWD debug) addressed by session_id against local TargetConnections",
+  "deployment": {
+    "mode": "local",
+    "persistence": "in-memory-runtime"
+  },
+  "exports": {
+    "commands": ["StartSession", "StopSession", "WriteSessionInput", "ToggleBreakpoint"],
+    "queries": ["GetSession", "ListActiveSessions", "ListLocalSerialPorts"],
+    "events": ["SessionOutputChunk", "SessionClosed"]
+  },
+  "dependencies": [
+    {
+      "domain": "artifacts",
+      "version": "1.0.0",
+      "consumes": ["GetArtifact"]
+    },
+    {
+      "domain": "stack_catalog",
+      "version": "1.0.0",
+      "consumes": ["GetBoardSpec"]
+    }
+  ]
+}
