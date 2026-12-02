@@ -1,0 +1,30 @@
+{
+  "name": "flashing",
+  "version": "1.0.0",
+  "framework": "go",
+  "bounded_context": "One-shot serialized hardware flashing jobs (RPi SSH/SFTP, ST-Link, J-Link, esptool, dfu-util, fastboot, SD dd) pulling from artifacts and pushing to local target hardware",
+  "deployment": {
+    "mode": "local",
+    "persistence": {
+      "local": "sqlite",
+      "network": "postgresql"
+    }
+  },
+  "exports": {
+    "commands": ["StartFlashJob"],
+    "queries": ["GetFlashJob", "ListFlashJobs"],
+    "events": ["FlashProgress", "FlashCompleted", "FlashFailed"]
+  },
+  "dependencies": [
+    {
+      "domain": "artifacts",
+      "version": "1.0.0",
+      "consumes": ["OpenArtifactBinary"]
+    },
+    {
+      "domain": "secrets",
+      "version": "1.0.0",
+      "consumes": ["ResolveSecretRef"]
+    }
+  ]
+}
