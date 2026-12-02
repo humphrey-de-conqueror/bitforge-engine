@@ -10,6 +10,7 @@ import (
 	"os"
 	"sync"
 	"time"
+	"net/http"
 
 	artifactsv1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/artifacts/api/v1"
 	buildv1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/build_pipeline/api/v1"
@@ -212,4 +213,71 @@ func (s *Server) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) er
 
 func RunStdioDefault(ctx context.Context, srv *Server) error {
 	return srv.ServeStdio(ctx, os.Stdin, os.Stdout)
+}
+
+// ServeHTTP exposes MCP JSON-RPC 2.0 over HTTP (POST /mcp) alongside the GUI gateway.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		JSONRPC string          `json:"jsonrpc"`
+		ID      any             `json:"id"`
+		Method  string          `json:"method"`
+		Params  json.RawMessage `json:"params"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+
+	switch req.Method {
+	case "initialize":
+		_ = enc.Encode(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      req.ID,
+			"result": map[string]any{
+				"protocolVersion": "2024-11-05",
+				"serverInfo":      map[string]string{"name": "bitforge-mcp", "version": "1.0.0"},
+				"capabilities":    map[string]any{"tools": map[string]any{}},
+			},
+		})
+	case "tools/list":
+		_ = enc.Encode(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      req.ID,
+			"result":  map[string]any{"tools": s.Tools()},
+		})
+	case "tools/call":
+		var call struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		_ = json.Unmarshal(req.Params, &call)
+		res, err := s.InvokeTool(r.Context(), call.Name, call.Arguments)
+		if err != nil {
+			_ = enc.Encode(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      req.ID,
+				"result":  map[string]any{"isError": true, "content": []map[string]string{{"type": "text", "text": err.Error()}}},
+			})
+			return
+		}
+		rawRes, _ := json.MarshalIndent(res, "", "  ")
+		_ = enc.Encode(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      req.ID,
+			"result":  map[string]any{"content": []map[string]string{{"type": "text", "text": string(rawRes)}}},
+		})
+	default:
+		_ = enc.Encode(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      req.ID,
+			"error":   map[string]any{"code": -32601, "message": "method not found: " + req.Method},
+		})
+	}
 }

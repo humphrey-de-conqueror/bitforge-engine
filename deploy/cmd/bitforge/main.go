@@ -80,9 +80,10 @@ func (h *osHandle) KillGroup() error {
 }
 
 func main() {
-	mode := flag.String("mode", "http", "Transport mode: 'http' (GUI gateway) or 'mcp-stdio' (AI agent MCP)")
+	stdioOnly := flag.Bool("stdio", false, "Run exclusively as an MCP stdio subprocess instead of HTTP server")
 	addr := flag.String("addr", ":8080", "HTTP listen address")
 	dataDir := flag.String("data", filepath.Join(os.TempDir(), "bitforge-data"), "Local state directory")
+	uiDir := flag.String("ui", filepath.Join("..", "frontend", "dist"), "Path to built React frontend directory")
 	flag.Parse()
 
 	bus := events.NewInMemoryBus()
@@ -116,23 +117,24 @@ func main() {
 	sessSvc := target_session.NewService(artSvc, catSvc, osRunner, nil, nil, bus)
 	flashSvc := flashing.NewService(flashrepo.NewInMemoryFlashRepo(), artSvc, secSvc, nil, bus)
 
-	if *mode == "mcp-stdio" {
-		mcpSrv := &mcp.Server{
-			Catalog:   catSvc,
-			Env:       envSvc,
-			Project:   projSvc,
-			Build:     buildSvc,
-			Artifacts: artSvc,
-			Session:   sessSvc,
-			Flashing:  flashSvc,
-		}
+	mcpSrv := &mcp.Server{
+		Catalog:   catSvc,
+		Env:       envSvc,
+		Project:   projSvc,
+		Build:     buildSvc,
+		Artifacts: artSvc,
+		Session:   sessSvc,
+		Flashing:  flashSvc,
+	}
+
+	if *stdioOnly {
 		if err := mcp.RunStdioDefault(context.Background(), mcpSrv); err != nil {
 			log.Fatalf("mcp stdio error: %v", err)
 		}
 		return
 	}
 
-	handler := gateway.NewHTTPHandler(gateway.Services{
+	apiHandler := gateway.NewHTTPHandler(gateway.Services{
 		Secrets:   secSvc,
 		Env:       envSvc,
 		Catalog:   catSvc,
@@ -144,8 +146,25 @@ func main() {
 		Bus:       bus,
 	})
 
-	log.Printf("BitForge Engine listening on http://localhost%s", *addr)
-	if err := http.ListenAndServe(*addr, handler); err != nil {
+	rootMux := http.NewServeMux()
+	rootMux.Handle("/api/", apiHandler)
+	rootMux.Handle("/mcp", mcpSrv)
+
+	// Serve built React frontend if available (with SPA fallback to index.html)
+	if info, err := os.Stat(*uiDir); err == nil && info.IsDir() {
+		fs := http.FileServer(http.Dir(*uiDir))
+		rootMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			target := filepath.Join(*uiDir, filepath.Clean(r.URL.Path))
+			if st, err := os.Stat(target); err == nil && !st.IsDir() {
+				fs.ServeHTTP(w, r)
+				return
+			}
+			http.ServeFile(w, r, filepath.Join(*uiDir, "index.html"))
+		})
+	}
+
+	log.Printf("BitForge Engine listening on http://localhost%s (GUI: /, API: /api/v1, MCP: /mcp)", *addr)
+	if err := http.ListenAndServe(*addr, rootMux); err != nil {
 		log.Fatal(err)
 	}
 }
