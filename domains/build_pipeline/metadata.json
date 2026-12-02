@@ -1,0 +1,30 @@
+{
+  "name": "build_pipeline",
+  "version": "1.0.0",
+  "framework": "go",
+  "bounded_context": "Per-board serialized build job queue, local/container/SSH process execution, and real-time build log streaming",
+  "deployment": {
+    "mode": "local",
+    "persistence": {
+      "local": "sqlite",
+      "network": "postgresql"
+    }
+  },
+  "exports": {
+    "commands": ["StartBuild", "CancelBuild"],
+    "queries": ["GetBuildJob", "ListBuildJobs"],
+    "events": ["BuildStarted", "BuildStageChanged", "BuildLogChunk", "BuildCompleted", "BuildFailed"]
+  },
+  "dependencies": [
+    {
+      "domain": "host_environment",
+      "version": "1.0.0",
+      "consumes": ["GetHostConnectionSpec"]
+    },
+    {
+      "domain": "project",
+      "version": "1.0.0",
+      "consumes": ["ResolveBuildSpec"]
+    }
+  ]
+}
