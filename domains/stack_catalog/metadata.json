@@ -1,0 +1,16 @@
+{
+  "name": "stack_catalog",
+  "version": "1.0.0",
+  "framework": "go",
+  "bounded_context": "Read-only catalog of hardware boards, OS/RTOS/MCU SDKs, and external plugin manifests",
+  "deployment": {
+    "mode": "local",
+    "persistence": "static-files"
+  },
+  "exports": {
+    "commands": [],
+    "queries": ["ListBoards", "GetBoardSpec", "ListStackPlugins", "GetStackPlugin"],
+    "events": []
+  },
+  "dependencies": []
+}
