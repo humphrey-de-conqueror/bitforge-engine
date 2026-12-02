@@ -25,6 +25,11 @@
       "domain": "project",
       "version": "1.0.0",
       "consumes": ["ResolveBuildSpec"]
+    },
+    {
+      "domain": "stack_catalog",
+      "version": "1.0.0",
+      "consumes": []
     }
   ]
 }
