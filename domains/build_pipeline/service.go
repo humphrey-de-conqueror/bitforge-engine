@@ -133,7 +133,7 @@ func (s *ServiceImpl) executeJob(ctx context.Context, job v1.BuildJob, hostSpec 
 			_ = s.repo.Save(job)
 			return
 		}
-		job.CurrentStage = st.nameOrFallback()
+		job.CurrentStage = st.Name
 		_ = s.repo.Save(job)
 
 		execCmd := st.Command
