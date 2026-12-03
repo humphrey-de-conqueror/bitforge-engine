@@ -2,13 +2,10 @@
   "name": "build_pipeline",
   "version": "1.0.0",
   "framework": "go",
-  "bounded_context": "Per-board serialized build job queue, local/container/SSH process execution, and real-time build log streaming",
+  "bounded_context": "Per-board serialized build job queue, local/container process execution, live log streaming, and artifact publication",
   "deployment": {
     "mode": "local",
-    "persistence": {
-      "local": "sqlite",
-      "network": "postgresql"
-    }
+    "persistence": "in-memory-or-sqlite"
   },
   "exports": {
     "commands": ["StartBuild", "CancelBuild"],
@@ -30,6 +27,11 @@
       "domain": "stack_catalog",
       "version": "1.0.0",
       "consumes": []
+    },
+    {
+      "domain": "artifacts",
+      "version": "1.0.0",
+      "consumes": ["PublishArtifact"]
     }
   ]
 }

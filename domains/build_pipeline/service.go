@@ -8,7 +8,9 @@ import (
 	"sync"
 	"time"
 
+	artifactsv1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/artifacts/api/v1"
 	v1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/build_pipeline/api/v1"
+	"github.com/humphrey-de-conqueror/bitforge-engine/domains/build_pipeline/entities"
 	"github.com/humphrey-de-conqueror/bitforge-engine/domains/build_pipeline/repositories"
 	envv1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/host_environment/api/v1"
 	projectv1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/project/api/v1"
@@ -20,11 +22,12 @@ type ServiceImpl struct {
 	repo          repositories.JobRepository
 	envSvc        envv1.Service
 	projectSvc    projectv1.Service
+	artifactsSvc  artifactsv1.Service
 	runnerFactory func(ctx context.Context, host envv1.HostConnectionSpec) (ports.ProcessRunner, error)
 	bus           events.Publisher
 
 	mu          sync.Mutex
-	boardLocks  map[string]chan struct{} // Per-board concurrency limit = 1
+	boardLocks  map[string]chan struct{}
 	cancelFuncs map[string]context.CancelFunc
 }
 
@@ -32,6 +35,7 @@ func NewService(
 	repo repositories.JobRepository,
 	envSvc envv1.Service,
 	projectSvc projectv1.Service,
+	artifactsSvc artifactsv1.Service,
 	runnerFactory func(ctx context.Context, host envv1.HostConnectionSpec) (ports.ProcessRunner, error),
 	bus events.Publisher,
 ) v1.Service {
@@ -39,6 +43,7 @@ func NewService(
 		repo:          repo,
 		envSvc:        envSvc,
 		projectSvc:    projectSvc,
+		artifactsSvc:  artifactsSvc,
 		runnerFactory: runnerFactory,
 		bus:           bus,
 		boardLocks:    make(map[string]chan struct{}),
@@ -104,8 +109,15 @@ func (s *ServiceImpl) executeJob(ctx context.Context, job v1.BuildJob, hostSpec 
 	job.Status = v1.StatusRunning
 	job.CurrentStage = "fetch"
 	_ = s.repo.Save(job)
-	s.emitLog(ctx, job.ID, fmt.Sprintf(">>> Starting build %s on %s for %s %s %s",
-		job.ID, hostSpec.Address, job.Snapshot.Board.Arch, strings.ToLower(job.Snapshot.Stack.Name), job.Snapshot.ResolvedVersion))
+
+	ws, err := entities.PrepareBuildWorkspace(hostSpec.WorkspaceRoot, job.ID, job.Snapshot)
+	if err != nil {
+		s.failJob(ctx, job, "workspace prep failed: "+err.Error())
+		return
+	}
+
+	s.emitLog(ctx, job.ID, fmt.Sprintf(">>> Starting build %s in %s for %s %s %s",
+		job.ID, ws.WorkDir, job.Snapshot.Board.Arch, strings.ToLower(job.Snapshot.Stack.Name), job.Snapshot.ResolvedVersion))
 
 	runner, err := s.runnerFactory(ctx, hostSpec)
 	if err != nil {
@@ -113,19 +125,7 @@ func (s *ServiceImpl) executeJob(ctx context.Context, job v1.BuildJob, hostSpec 
 		return
 	}
 
-	stages := []struct {
-		name string
-		cmd  string
-		args []string
-	}{
-		{"fetch", "echo", []string{"Resolving source " + job.Snapshot.Source.URI}},
-		{"config", "echo", []string{"Applying Kconfig diffs and fragments"}},
-		{"dtb", "echo", []string{"Compiling device tree overlay for " + job.Snapshot.Board.ID}},
-		{"boot", "echo", []string{"Packaging bootloader " + job.Snapshot.Bootloader}},
-		{"link", "echo", []string{"Linking final image for " + job.Snapshot.Board.Name}},
-	}
-
-	for _, st := range stages {
+	for _, st := range ws.Stages {
 		if ctx.Err() != nil {
 			job.Status = v1.StatusCanceled
 			now := time.Now().UTC()
@@ -133,14 +133,20 @@ func (s *ServiceImpl) executeJob(ctx context.Context, job v1.BuildJob, hostSpec 
 			_ = s.repo.Save(job)
 			return
 		}
-		job.CurrentStage = st.name
+		job.CurrentStage = st.nameOrFallback()
 		_ = s.repo.Save(job)
 
+		execCmd := st.Command
+		execArgs := st.Args
+		if hostSpec.ContainerImage != "" {
+			execCmd = "docker"
+			execArgs = append([]string{"run", "--rm", "-v", ws.WorkDir + ":/work", "-w", "/work", hostSpec.ContainerImage, st.Command}, st.Args...)
+		}
+
 		handle, err := runner.Start(ctx, ports.ExecSpec{
-			Command:     st.cmd,
-			Args:        st.args,
-			WorkDir:     hostSpec.WorkspaceRoot,
-			ContainerID: hostSpec.ContainerImage,
+			Command: execCmd,
+			Args:    execArgs,
+			WorkDir: ws.WorkDir,
 		})
 		if err != nil {
 			s.failJob(ctx, job, err.Error())
@@ -149,12 +155,31 @@ func (s *ServiceImpl) executeJob(ctx context.Context, job v1.BuildJob, hostSpec 
 
 		scanner := bufio.NewScanner(handle.Stdout())
 		for scanner.Scan() {
-			s.emitLog(ctx, job.ID, fmt.Sprintf("[%s] %s", st.name, scanner.Text()))
+			s.emitLog(ctx, job.ID, fmt.Sprintf("[%s] %s", st.Name, scanner.Text()))
 		}
 		if err := handle.Wait(); err != nil {
 			s.failJob(ctx, job, err.Error())
 			return
 		}
+	}
+
+	if s.artifactsSvc != nil {
+		manifest, err := s.artifactsSvc.PublishArtifact(ctx, artifactsv1.PublishArtifactCmd{
+			BuildID:       job.ID,
+			BoardID:       job.Snapshot.Board.ID,
+			BoardName:     job.Snapshot.Board.Name,
+			Arch:          job.Snapshot.Board.Arch,
+			KernelLabel:   fmt.Sprintf("%s %s", job.Snapshot.Stack.Name, job.Snapshot.ResolvedVersion),
+			Bootloader:    job.Snapshot.Bootloader,
+			FileName:      ws.OutputFileName,
+			SourceFile:    ws.OutputBinary,
+			SigningKeyRef: job.Snapshot.SigningKeyRef,
+		})
+		if err != nil {
+			s.failJob(ctx, job, "artifact publish failed: "+err.Error())
+			return
+		}
+		s.emitLog(ctx, job.ID, fmt.Sprintf("[artifact] Published %s (ID: %s, SHA-256: %s)", manifest.FileName, manifest.ID, manifest.SHA256[:16]))
 	}
 
 	cleanStack := strings.ToLower(job.Snapshot.Stack.Name)
