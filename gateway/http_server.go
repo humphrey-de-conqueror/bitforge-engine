@@ -183,6 +183,21 @@ func NewHTTPHandler(s Services) http.Handler {
 		_, _ = io.Copy(w, rc)
 	})
 
+	// Detect locally connected serial devices.
+	mux.HandleFunc("GET /api/v1/sessions/serial-ports", func(w http.ResponseWriter, r *http.Request) {
+		ports, err := s.Session.ListSerialPorts(r.Context())
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+
+		if ports == nil {
+			ports = []string{}
+		}
+
+		writeJSON(w, ports, nil)
+	})
+
 	mux.HandleFunc("POST /api/v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		var conn sessionv1.TargetConnection
 		if err := json.NewDecoder(r.Body).Decode(&conn); err != nil {

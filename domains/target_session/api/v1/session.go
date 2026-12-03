@@ -1,3 +1,4 @@
+
 package v1
 
 import (
@@ -13,14 +14,15 @@ const (
 	SessionGDB    SessionKind = "gdb"
 )
 
-// TargetConnection describes the physically attached board or local emulator, distinct from build host.
+// TargetConnection describes the physically attached board or local emulator,
+// distinct from the build host.
 type TargetConnection struct {
 	Kind       SessionKind `json:"kind"`
 	BoardID    string      `json:"board_id"`
 	ArtifactID string      `json:"artifact_id,omitempty"`
-	SerialPort string      `json:"serial_port,omitempty"` // e.g. "/dev/ttyUSB0"
-	BaudRate   int         `json:"baud_rate,omitempty"`   // e.g. 115200
-	GDBPort    int         `json:"gdb_port,omitempty"`    // e.g. 3333
+	SerialPort string      `json:"serial_port,omitempty"`
+	BaudRate   int         `json:"baud_rate,omitempty"`
+	GDBPort    int         `json:"gdb_port,omitempty"`
 }
 
 type SessionInfo struct {
@@ -38,5 +40,5 @@ type Service interface {
 	ToggleBreakpoint(ctx context.Context, sessionID string, location string) (SessionInfo, error)
 	GetSession(ctx context.Context, sessionID string) (SessionInfo, error)
 	ListActiveSessions(ctx context.Context) ([]SessionInfo, error)
-	ListLocalSerialPorts(ctx context.Context) ([]string, error)
+	ListSerialPorts(ctx context.Context) ([]string, error)
 }
