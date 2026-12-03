@@ -28,7 +28,7 @@ func (r *SSHProcessRunner) dial() (*ssh.Client, error) {
 
 	if r.Spec.SSHKeyRef != "" && r.Secrets != nil {
 		if resolved, err := r.Secrets.ResolveSecretRef(context.Background(), r.Spec.SSHKeyRef); err == nil {
-			if signer, err := ssh.ParsePrivateKey([]byte(resolved.RawValue)); err == nil {
+			if signer, err := ssh.ParsePrivateKey(resolved.Bytes); err == nil {
 				authMethods = append(authMethods, ssh.PublicKeys(signer))
 			}
 		}
