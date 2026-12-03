@@ -33,6 +33,7 @@ import (
 	"github.com/humphrey-de-conqueror/bitforge-engine/mcp"
 	"github.com/humphrey-de-conqueror/bitforge-engine/shared/events"
 	"github.com/humphrey-de-conqueror/bitforge-engine/shared/ports"
+	sessinfra "github.com/humphrey-de-conqueror/bitforge-engine/domains/target_session/infrastructure"
 )
 
 type osProcessRunner struct{}
@@ -175,7 +176,7 @@ func main() {
 		artSvc,
 		catSvc,
 		osRunner,
-		nil,
+		&sessinfra.BugstSerialOpener{},
 		nil,
 		bus,
 	)
