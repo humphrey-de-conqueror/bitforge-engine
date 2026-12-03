@@ -1,3 +1,4 @@
+
 package tests
 
 import (
@@ -16,29 +17,64 @@ import (
 
 type stubArtAPI struct{}
 
-func (s *stubArtAPI) PublishArtifact(_ context.Context, _ artifactsv1.PublishArtifactCmd) (artifactsv1.ArtifactManifest, error) {
+func (s *stubArtAPI) PublishArtifact(
+	_ context.Context,
+	_ artifactsv1.PublishArtifactCmd,
+) (artifactsv1.ArtifactManifest, error) {
 	return artifactsv1.ArtifactManifest{}, nil
 }
-func (s *stubArtAPI) GetArtifact(_ context.Context, id string) (artifactsv1.ArtifactManifest, error) {
-	return artifactsv1.ArtifactManifest{ID: id, StoragePath: "/tmp/Image"}, nil
+
+func (s *stubArtAPI) GetArtifact(
+	_ context.Context,
+	id string,
+) (artifactsv1.ArtifactManifest, error) {
+	return artifactsv1.ArtifactManifest{
+		ID:          id,
+		StoragePath: "/tmp/Image",
+	}, nil
 }
-func (s *stubArtAPI) ListArtifacts(_ context.Context) ([]artifactsv1.ArtifactManifest, error) {
+
+func (s *stubArtAPI) ListArtifacts(
+	_ context.Context,
+) ([]artifactsv1.ArtifactManifest, error) {
 	return nil, nil
 }
-func (s *stubArtAPI) OpenArtifactBinary(_ context.Context, _ string) (io.ReadCloser, artifactsv1.ArtifactManifest, error) {
+
+func (s *stubArtAPI) OpenArtifactBinary(
+	_ context.Context,
+	_ string,
+) (io.ReadCloser, artifactsv1.ArtifactManifest, error) {
 	return nil, artifactsv1.ArtifactManifest{}, nil
 }
 
 type stubCatAPI struct{}
 
-func (s *stubCatAPI) ListBoards(_ context.Context) ([]catalogv1.BoardSpec, error) { return nil, nil }
-func (s *stubCatAPI) GetBoardSpec(_ context.Context, id string) (catalogv1.BoardSpec, error) {
-	return catalogv1.BoardSpec{ID: id, QemuCommand: "qemu-system-aarch64 -M virt"}, nil
-}
-func (s *stubCatAPI) ListStackPlugins(_ context.Context) ([]catalogv1.StackPlugin, error) {
+func (s *stubCatAPI) ListBoards(
+	_ context.Context,
+) ([]catalogv1.BoardSpec, error) {
 	return nil, nil
 }
-func (s *stubCatAPI) GetStackPlugin(_ context.Context, _ string) (catalogv1.StackPlugin, error) {
+
+func (s *stubCatAPI) GetBoardSpec(
+	_ context.Context,
+	id string,
+) (catalogv1.BoardSpec, error) {
+	return catalogv1.BoardSpec{
+		ID:          id,
+		QemuCommand: "qemu-system-aarch64 -M virt",
+	}, nil
+}
+
+func (s *stubCatAPI) ListStackPlugins(
+	_ context.Context,
+) ([]catalogv1.StackPlugin, error) {
+	return nil, nil
+}
+
+func (s *stubCatAPI) GetStackPlugin(
+	_ context.Context,
+	_ string,
+) (catalogv1.StackPlugin, error) {
 	return catalogv1.StackPlugin{}, nil
 }
 
@@ -47,15 +83,27 @@ func TestTargetSessionQemuLifecycle(t *testing.T) {
 	bus := events.NewInMemoryBus()
 	outCh := make(chan string, 1)
 
-	_, _ = bus.Subscribe("SessionOutputChunk", func(_ context.Context, evt events.DomainEvent) error {
+	_, _ = bus.Subscribe("SessionOutputChunk", func(
+		_ context.Context,
+		evt events.DomainEvent,
+	) error {
 		outCh <- evt.Payload.(string)
 		return nil
 	})
 
-	runner := ports.NewFakeProcessRunner()
-	runner.Outputs["qemu-system-aarch64"] = "Linux version 6.6.58 (bitforge@build)"
+	fakeRunner := ports.NewFakeProcessRunner()
+	fakeRunner.Binaries["qemu-system-aarch64"] = "/usr/bin/qemu-system-aarch64"
+	fakeRunner.Outputs["qemu-system-aarch64"] = "Linux version 6.6.58 (bitforge@buildhost)"
 
-	svc := target_session.NewService(&stubArtAPI{}, &stubCatAPI{}, runner, nil, nil, bus)
+	svc := target_session.NewService(
+		&stubArtAPI{},
+		&stubCatAPI{},
+		fakeRunner,
+		nil,
+		nil,
+		bus,
+	)
+
 	sess, err := svc.StartSession(ctx, v1.TargetConnection{
 		Kind:       v1.SessionQEMU,
 		BoardID:    "qemu-virt",
