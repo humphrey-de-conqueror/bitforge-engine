@@ -213,6 +213,7 @@ func main() {
 	})
 
 	rootMux := http.NewServeMux()
+
 	rootMux.Handle("/api/", apiHandler)
 	rootMux.Handle("/mcp", mcpSrv)
 
@@ -221,12 +222,27 @@ func main() {
 		_, _ = w.Write([]byte(`{"status":"ok","service":"bitforge-engine"}`))
 	})
 
+	// Global CORS middleware.
+	corsHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+
+		// Handle browser CORS preflight requests.
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		rootMux.ServeHTTP(w, r)
+	})
+
 	log.Printf(
 		"BitForge Engine listening on http://0.0.0.0%s (API: /api/v1, MCP: /mcp, Health: /healthz)",
 		*addr,
 	)
 
-	if err := http.ListenAndServe(*addr, rootMux); err != nil {
+	if err := http.ListenAndServe(*addr, corsHandler); err != nil {
 		log.Fatal(err)
 	}
 }
