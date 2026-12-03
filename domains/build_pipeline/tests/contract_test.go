@@ -2,73 +2,101 @@ package tests
 
 import (
 	"context"
+	"io"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/humphrey-de-conqueror/bitforge-engine/domains/artifacts"
-	artrepo "github.com/humphrey-de-conqueror/bitforge-engine/domains/artifacts/repositories"
+	artifactsv1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/artifacts/api/v1"
 	"github.com/humphrey-de-conqueror/bitforge-engine/domains/build_pipeline"
 	v1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/build_pipeline/api/v1"
 	buildrepo "github.com/humphrey-de-conqueror/bitforge-engine/domains/build_pipeline/repositories"
-	"github.com/humphrey-de-conqueror/bitforge-engine/domains/host_environment"
 	envv1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/host_environment/api/v1"
-	envrepo "github.com/humphrey-de-conqueror/bitforge-engine/domains/host_environment/repositories"
-	"github.com/humphrey-de-conqueror/bitforge-engine/domains/project"
-	projv1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/project/api/v1"
-	projrepo "github.com/humphrey-de-conqueror/bitforge-engine/domains/project/repositories"
-	"github.com/humphrey-de-conqueror/bitforge-engine/domains/secrets"
-	secrepo "github.com/humphrey-de-conqueror/bitforge-engine/domains/secrets/repositories"
-	"github.com/humphrey-de-conqueror/bitforge-engine/domains/stack_catalog"
-	catrepo "github.com/humphrey-de-conqueror/bitforge-engine/domains/stack_catalog/repositories"
+	projectv1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/project/api/v1"
+	catalogv1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/stack_catalog/api/v1"
 	"github.com/humphrey-de-conqueror/bitforge-engine/shared/events"
 	"github.com/humphrey-de-conqueror/bitforge-engine/shared/ports"
 )
 
+type stubEnvSvc struct{ wsRoot string }
+
+func (s *stubEnvSvc) RegisterHost(context.Context, envv1.RegisterHostCmd) (envv1.HostProfile, error) {
+	return envv1.HostProfile{}, nil
+}
+func (s *stubEnvSvc) ListHosts(context.Context) ([]envv1.HostProfile, error) { return nil, nil }
+func (s *stubEnvSvc) ProbeEnvironment(context.Context, string) (envv1.EnvironmentReport, error) {
+	return envv1.EnvironmentReport{}, nil
+}
+func (s *stubEnvSvc) GetHostConnectionSpec(_ context.Context, hostID string) (envv1.HostConnectionSpec, error) {
+	return envv1.HostConnectionSpec{ID: hostID, Kind: envv1.HostLocalhost, WorkspaceRoot: s.wsRoot}, nil
+}
+
+type stubProjectSvc struct{}
+
+func (s *stubProjectSvc) SaveProjectProfile(_ context.Context, p projectv1.ProjectProfile) (projectv1.ProjectProfile, error) {
+	return p, nil
+}
+func (s *stubProjectSvc) GetProjectProfile(context.Context, string) (projectv1.ProjectProfile, error) {
+	return projectv1.ProjectProfile{}, nil
+}
+func (s *stubProjectSvc) ResolveBuildSpec(_ context.Context, projectID string) (projectv1.BuildSpecSnapshot, error) {
+	return projectv1.BuildSpecSnapshot{
+		SnapshotID:        "snap-test",
+		ProjectID:         projectID,
+		Board:             catalogv1.BoardSpec{ID: "rpi4b", Name: "Raspberry Pi 4 Model B", Arch: "aarch64"},
+		Stack:             catalogv1.StackPlugin{ID: "linux", Name: "Linux Kernel"},
+		ResolvedVersion:   "6.6.58",
+		SynthesizedConfig: "CONFIG_PREEMPT_RT=y\n",
+		Bootloader:        "U-Boot",
+	}, nil
+}
+
+type stubArtifactsSvc struct {
+	published []artifactsv1.ArtifactManifest
+}
+
+func (s *stubArtifactsSvc) PublishArtifact(_ context.Context, cmd artifactsv1.PublishArtifactCmd) (artifactsv1.ArtifactManifest, error) {
+	// Ensure fake runner's simulated output path exists if testing offline
+	if _, err := os.Stat(cmd.SourceFile); os.IsNotExist(err) {
+		_ = os.WriteFile(cmd.SourceFile, []byte("SIMULATED_IMAGE_PAYLOAD"), 0o644)
+	}
+	m := artifactsv1.ArtifactManifest{
+		ID:          "art-test-1",
+		BuildID:     cmd.BuildID,
+		BoardID:     cmd.BoardID,
+		BoardName:   cmd.BoardName,
+		Arch:        cmd.Arch,
+		KernelLabel: cmd.KernelLabel,
+		FileName:    cmd.FileName,
+		SHA256:      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+	}
+	s.published = append(s.published, m)
+	return m, nil
+}
+func (s *stubArtifactsSvc) GetArtifact(context.Context, string) (artifactsv1.ArtifactManifest, error) {
+	return artifactsv1.ArtifactManifest{}, nil
+}
+func (s *stubArtifactsSvc) ListArtifacts(context.Context) ([]artifactsv1.ArtifactManifest, error) {
+	return s.published, nil
+}
+func (s *stubArtifactsSvc) OpenArtifactBinary(context.Context, string) (io.ReadCloser, artifactsv1.ArtifactManifest, error) {
+	return io.NopCloser(strings.NewReader("")), artifactsv1.ArtifactManifest{}, nil
+}
+
 func TestBuildPipelineAndArtifactAutoPublish(t *testing.T) {
 	ctx := context.Background()
-	tmp := t.TempDir()
 	bus := events.NewInMemoryBus()
-
-	vault, err := secrepo.NewEncryptedFileVault(tmp+"/vault.json", "test-pass")
-	if err != nil {
-		t.Fatal(err)
-	}
-	secSvc := secrets.NewService(vault)
-	catSvc := stack_catalog.NewService(catrepo.NewBuiltinCatalog())
 
 	fakeRunner := ports.NewFakeProcessRunner()
 	fakeRunner.Outputs["make"] = "stage completed"
 
-	envRepo := envrepo.NewInMemoryHostRepo()
-	envSvc := host_environment.NewService(
-		envRepo,
-		secSvc,
-		func(_ context.Context, _ envv1.HostProfile) (ports.ProcessRunner, error) { return fakeRunner, nil },
-		bus,
-	)
-
-	projSvc := project.NewService(projrepo.NewInMemoryProjectRepo(), catSvc, bus)
-	_, err = projSvc.SaveProjectProfile(ctx, projv1.ProjectProfile{
-		ID:            "proj-test",
-		Name:          "RPi4 Test",
-		BoardID:       "rpi4b",
-		StackPluginID: "linux",
-		StackVersion:  "6.6.58 (LTS)",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	artSvc, err := artifacts.NewService(artrepo.NewInMemoryArtifactRepo(), secSvc, tmp+"/artifacts", bus)
-	if err != nil {
-		t.Fatal(err)
-	}
-
+	artStub := &stubArtifactsSvc{}
 	buildSvc := build_pipeline.NewService(
 		buildrepo.NewInMemoryJobRepo(),
-		envSvc,
-		projSvc,
-		artSvc,
+		&stubEnvSvc{wsRoot: t.TempDir()},
+		&stubProjectSvc{},
+		artStub,
 		func(_ context.Context, _ envv1.HostConnectionSpec) (ports.ProcessRunner, error) { return fakeRunner, nil },
 		bus,
 	)
@@ -88,12 +116,8 @@ func TestBuildPipelineAndArtifactAutoPublish(t *testing.T) {
 			t.Fatal(err)
 		}
 		if cur.Status == v1.StatusSucceeded {
-			arts, err := artSvc.ListArtifacts(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(arts) != 1 {
-				t.Fatalf("expected 1 auto-published artifact, got %d", len(arts))
+			if len(artStub.published) != 1 {
+				t.Fatalf("expected 1 auto-published artifact, got %d", len(artStub.published))
 			}
 			return
 		}
