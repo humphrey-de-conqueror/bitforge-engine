@@ -68,7 +68,7 @@ func (r *FileArtifactRepo) List() ([]v1.ArtifactManifest, error) {
 		out = append(out, m)
 	}
 	sort.Slice(out, func(i, j int) bool {
-		return out[i].CreatedAt > out[j].CreatedAt
+		return out[i].CreatedAt.After(out[j].CreatedAt)
 	})
 	return out, nil
 }
