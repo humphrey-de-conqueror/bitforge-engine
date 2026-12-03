@@ -136,8 +136,15 @@ func main() {
 		bus,
 	)
 
+	artRepo, err := artrepo.NewFileArtifactRepo(
+		filepath.Join(*dataDir, "artifacts", "index.json"),
+	)
+	if err != nil {
+		log.Fatalf("artifact repo init failed: %v", err)
+	}
+
 	artSvc, err := artifacts.NewService(
-		artrepo.NewInMemoryArtifactRepo(),
+		artRepo,
 		secSvc,
 		filepath.Join(*dataDir, "artifacts"),
 		bus,
