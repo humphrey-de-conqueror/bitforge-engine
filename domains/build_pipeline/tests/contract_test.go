@@ -29,7 +29,10 @@ func (s *stubEnvSvc) ProbeEnvironment(context.Context, string) (envv1.Environmen
 	return envv1.EnvironmentReport{}, nil
 }
 func (s *stubEnvSvc) GetHostConnectionSpec(_ context.Context, hostID string) (envv1.HostConnectionSpec, error) {
-	return envv1.HostConnectionSpec{ID: hostID, Kind: envv1.HostLocalhost, WorkspaceRoot: s.wsRoot}, nil
+	return envv1.HostConnectionSpec{
+		HostProfile:   envv1.HostProfile{ID: hostID, Kind: envv1.HostLocalhost},
+		WorkspaceRoot: s.wsRoot,
+	}, nil
 }
 
 type stubProjectSvc struct{}
@@ -39,6 +42,9 @@ func (s *stubProjectSvc) SaveProjectProfile(_ context.Context, p projectv1.Proje
 }
 func (s *stubProjectSvc) GetProjectProfile(context.Context, string) (projectv1.ProjectProfile, error) {
 	return projectv1.ProjectProfile{}, nil
+}
+func (s *stubProjectSvc) ListProjectProfiles(context.Context) ([]projectv1.ProjectProfile, error) {
+	return nil, nil
 }
 func (s *stubProjectSvc) ResolveBuildSpec(_ context.Context, projectID string) (projectv1.BuildSpecSnapshot, error) {
 	return projectv1.BuildSpecSnapshot{
@@ -57,7 +63,6 @@ type stubArtifactsSvc struct {
 }
 
 func (s *stubArtifactsSvc) PublishArtifact(_ context.Context, cmd artifactsv1.PublishArtifactCmd) (artifactsv1.ArtifactManifest, error) {
-	// Ensure fake runner's simulated output path exists if testing offline
 	if _, err := os.Stat(cmd.SourceFile); os.IsNotExist(err) {
 		_ = os.WriteFile(cmd.SourceFile, []byte("SIMULATED_IMAGE_PAYLOAD"), 0o644)
 	}

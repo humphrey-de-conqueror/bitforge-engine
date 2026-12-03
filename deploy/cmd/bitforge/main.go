@@ -1,3 +1,4 @@
+
 package main
 
 import (
@@ -19,6 +20,7 @@ import (
 	flashrepo "github.com/humphrey-de-conqueror/bitforge-engine/domains/flashing/repositories"
 	"github.com/humphrey-de-conqueror/bitforge-engine/domains/host_environment"
 	envv1 "github.com/humphrey-de-conqueror/bitforge-engine/domains/host_environment/api/v1"
+	envinfra "github.com/humphrey-de-conqueror/bitforge-engine/domains/host_environment/infrastructure"
 	envrepo "github.com/humphrey-de-conqueror/bitforge-engine/domains/host_environment/repositories"
 	"github.com/humphrey-de-conqueror/bitforge-engine/domains/project"
 	projrepo "github.com/humphrey-de-conqueror/bitforge-engine/domains/project/repositories"
@@ -41,25 +43,36 @@ func (r *osProcessRunner) LookPath(_ context.Context, binary string) (string, er
 
 func (r *osProcessRunner) Start(ctx context.Context, spec ports.ExecSpec) (ports.ProcessHandle, error) {
 	cmd := exec.CommandContext(ctx, spec.Command, spec.Args...)
+
 	if spec.WorkDir != "" {
 		cmd.Dir = spec.WorkDir
 	}
+
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
 	}
+
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return nil, err
 	}
+
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
 	}
+
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	return &osHandle{cmd: cmd, stdout: stdout, stderr: stderr, stdin: stdin}, nil
+
+	return &osHandle{
+		cmd:    cmd,
+		stdout: stdout,
+		stderr: stderr,
+		stdin:  stdin,
+	}, nil
 }
 
 type osHandle struct {
@@ -73,6 +86,7 @@ func (h *osHandle) Stdout() io.Reader     { return h.stdout }
 func (h *osHandle) Stderr() io.Reader     { return h.stderr }
 func (h *osHandle) Stdin() io.WriteCloser { return h.stdin }
 func (h *osHandle) Wait() error           { return h.cmd.Wait() }
+
 func (h *osHandle) KillGroup() error {
 	if h.cmd.Process != nil {
 		return h.cmd.Process.Kill()
@@ -87,7 +101,11 @@ func main() {
 	flag.Parse()
 
 	bus := events.NewInMemoryBus()
-	vault, err := secrepo.NewEncryptedFileVault(filepath.Join(*dataDir, "vault.json"), "bitforge-local-dev")
+
+	vault, err := secrepo.NewEncryptedFileVault(
+		filepath.Join(*dataDir, "vault.json"),
+		"bitforge-local-dev",
+	)
 	if err != nil {
 		log.Fatalf("vault init failed: %v", err)
 	}
@@ -99,28 +117,69 @@ func main() {
 	envSvc := host_environment.NewService(
 		envrepo.NewInMemoryHostRepo(),
 		secSvc,
-		func(_ context.Context, _ envv1.HostProfile) (ports.ProcessRunner, error) { return osRunner, nil },
+		func(_ context.Context, hp envv1.HostProfile) (ports.ProcessRunner, error) {
+			if hp.Kind == envv1.HostCloudSSH {
+				return &envinfra.SSHProcessRunner{
+					Spec:    envv1.HostConnectionSpec{HostProfile: hp},
+					Secrets: secSvc,
+				}, nil
+			}
+
+			return osRunner, nil
+		},
 		bus,
 	)
-	projSvc := project.NewService(projrepo.NewInMemoryProjectRepo(), catSvc, bus)
-	artSvc, err := artifacts.NewService(artrepo.NewInMemoryArtifactRepo(), secSvc, filepath.Join(*dataDir, "artifacts"), bus)
+
+	projSvc := project.NewService(
+		projrepo.NewInMemoryProjectRepo(),
+		catSvc,
+		bus,
+	)
+
+	artSvc, err := artifacts.NewService(
+		artrepo.NewInMemoryArtifactRepo(),
+		secSvc,
+		filepath.Join(*dataDir, "artifacts"),
+		bus,
+	)
 	if err != nil {
 		log.Fatalf("artifacts init failed: %v", err)
 	}
+
 	buildSvc := build_pipeline.NewService(
 		buildrepo.NewInMemoryJobRepo(),
 		envSvc,
 		projSvc,
 		artSvc,
-		func(_ context.Context, _ envv1.HostConnectionSpec) (ports.ProcessRunner, error) { return osRunner, nil },
+		func(_ context.Context, spec envv1.HostConnectionSpec) (ports.ProcessRunner, error) {
+			if spec.Kind == envv1.HostCloudSSH {
+				return &envinfra.SSHProcessRunner{
+					Spec:    spec,
+					Secrets: secSvc,
+				}, nil
+			}
+
+			return osRunner, nil
+		},
 		bus,
 	)
-	sessSvc := target_session.NewService(artSvc, catSvc, osRunner, nil, nil, bus)
+
+	sessSvc := target_session.NewService(
+		artSvc,
+		catSvc,
+		osRunner,
+		nil,
+		nil,
+		bus,
+	)
+
 	flashSvc := flashing.NewService(
 		flashrepo.NewInMemoryFlashRepo(),
 		artSvc,
 		secSvc,
-		[]ports.FlasherDriver{&flashinfra.SubprocessFlasherDriver{Runner: osRunner}},
+		[]ports.FlasherDriver{
+			&flashinfra.SubprocessFlasherDriver{Runner: osRunner},
+		},
 		bus,
 	)
 
@@ -156,12 +215,17 @@ func main() {
 	rootMux := http.NewServeMux()
 	rootMux.Handle("/api/", apiHandler)
 	rootMux.Handle("/mcp", mcpSrv)
+
 	rootMux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"ok","service":"bitforge-engine"}`))
 	})
 
-	log.Printf("BitForge Engine listening on http://0.0.0.0%s (API: /api/v1, MCP: /mcp, Health: /healthz)", *addr)
+	log.Printf(
+		"BitForge Engine listening on http://0.0.0.0%s (API: /api/v1, MCP: /mcp, Health: /healthz)",
+		*addr,
+	)
+
 	if err := http.ListenAndServe(*addr, rootMux); err != nil {
 		log.Fatal(err)
 	}
