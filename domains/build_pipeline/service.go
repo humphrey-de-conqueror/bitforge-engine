@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -136,24 +137,37 @@ func (s *ServiceImpl) executeJob(ctx context.Context, job v1.BuildJob, hostSpec 
 		job.CurrentStage = st.Name
 		_ = s.repo.Save(job)
 
+		stageDir := st.WorkDir
+		if stageDir == "" {
+			stageDir = ws.WorkDir
+		}
+
 		execCmd := st.Command
 		execArgs := st.Args
 		if hostSpec.ContainerImage != "" {
 			execCmd = "docker"
-			execArgs = append([]string{"run", "--rm", "-v", ws.WorkDir + ":/work", "-w", "/work", hostSpec.ContainerImage, st.Command}, st.Args...)
+			execArgs = append([]string{
+				"run", "--rm",
+				"-v", ws.WorkDir + ":/work",
+				"-v", stageDir + ":" + stageDir,
+				"-w", stageDir,
+				hostSpec.ContainerImage,
+				st.Command,
+			}, st.Args...)
 		}
 
 		handle, err := runner.Start(ctx, ports.ExecSpec{
 			Command: execCmd,
 			Args:    execArgs,
-			WorkDir: ws.WorkDir,
+			WorkDir: stageDir,
 		})
 		if err != nil {
 			s.failJob(ctx, job, err.Error())
 			return
 		}
 
-		scanner := bufio.NewScanner(handle.Stdout())
+		combined := io.MultiReader(handle.Stdout(), handle.Stderr())
+		scanner := bufio.NewScanner(combined)
 		for scanner.Scan() {
 			s.emitLog(ctx, job.ID, fmt.Sprintf("[%s] %s", st.Name, scanner.Text()))
 		}
