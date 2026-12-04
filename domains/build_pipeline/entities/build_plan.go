@@ -25,9 +25,9 @@ type PreparedWorkspace struct {
 }
 
 // PrepareBuildWorkspace materializes the synthesized Kconfig, DTS overlay, and build stages.
-// If snap.Source points to a local directory on the build host (Kind == "local_path" or an existing
-// filesystem path), it configures and compiles that real source tree; otherwise it synthesizes a
-// self-contained workspace Makefile for fast pipeline verification.
+// If snap.Source.URI points to a local directory on the build host (e.g. "/opt/linux", "./src",
+// or "file:///opt/buildroot"), it configures and compiles that real source tree; otherwise it
+// synthesizes a self-contained workspace Makefile for fast pipeline verification.
 func PrepareBuildWorkspace(baseRoot, jobID string, snap projectv1.BuildSpecSnapshot) (PreparedWorkspace, error) {
 	workDir := filepath.Join(baseRoot, jobID)
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
@@ -55,7 +55,6 @@ func PrepareBuildWorkspace(baseRoot, jobID string, snap projectv1.BuildSpecSnaps
 		}
 	}
 
-	// Check if a real local source tree was specified on the build host.
 	localSrc := resolveLocalSourceDir(snap)
 	if localSrc != "" {
 		info, err := os.Stat(localSrc)
@@ -73,7 +72,10 @@ func resolveLocalSourceDir(snap projectv1.BuildSpecSnapshot) string {
 	if uri == "" {
 		return ""
 	}
-	if snap.Source.Kind == "local_path" || strings.HasPrefix(uri, "/") || strings.HasPrefix(uri, "./") || strings.HasPrefix(uri, "../") {
+	if strings.HasPrefix(uri, "file://") {
+		return strings.TrimPrefix(uri, "file://")
+	}
+	if strings.HasPrefix(uri, "/") || strings.HasPrefix(uri, "./") || strings.HasPrefix(uri, "../") {
 		return uri
 	}
 	return ""
@@ -83,7 +85,6 @@ func prepareRealSourceTreeBuild(
 	workDir, srcDir, cfgName, cfgPath, dtsPath string,
 	snap projectv1.BuildSpecSnapshot,
 ) (PreparedWorkspace, error) {
-	// Copy synthesized config (and optional DTS overlay) into the target source tree.
 	targetCfg := filepath.Join(srcDir, cfgName)
 	if err := os.WriteFile(targetCfg, []byte(snap.SynthesizedConfig), 0o644); err != nil {
 		return PreparedWorkspace{}, fmt.Errorf("failed writing %s into source tree: %w", cfgName, err)
@@ -156,7 +157,6 @@ func prepareRealSourceTreeBuild(
 		}, nil
 
 	default:
-		// Generic Makefile-based tree (Buildroot, U-Boot, bare-metal SDKs)
 		return PreparedWorkspace{
 			WorkDir:        workDir,
 			ConfigFilePath: cfgPath,
