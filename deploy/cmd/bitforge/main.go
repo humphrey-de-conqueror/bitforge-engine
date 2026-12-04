@@ -191,6 +191,7 @@ func main() {
 	)
 
 	mcpSrv := &mcp.Server{
+		Secrets:   secSvc,
 		Catalog:   catSvc,
 		Env:       envSvc,
 		Project:   projSvc,
