@@ -2,6 +2,9 @@ package infrastructure
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
 
 	"github.com/humphrey-de-conqueror/bitforge-engine/shared/ports"
 	"go.bug.st/serial"
@@ -22,7 +25,7 @@ func (w *bugstPortWrapper) SetBaudRate(baud int) error {
 
 func (o *BugstSerialOpener) Open(cfg ports.SerialConfig) (ports.SerialPort, error) {
 	if cfg.Port == "" {
-		return nil, fmt.Errorf("serial device path is required (e.g. /dev/ttyUSB0 or /dev/ttyACM0)")
+		return nil, fmt.Errorf("serial device path is required (e.g. /dev/ttyUSB0, /dev/ttyACM0, or /dev/serial/by-id/...)")
 	}
 	baud := cfg.BaudRate
 	if baud <= 0 {
@@ -57,13 +60,47 @@ func (o *BugstSerialOpener) Open(cfg ports.SerialConfig) (ports.SerialPort, erro
 	return &bugstPortWrapper{Port: port, mode: mode}, nil
 }
 
-// ListPorts enumerates currently attached UART/USB serial devices without failing if none exist.
+// ListPorts enumerates attached UART/USB serial buses, hardware UARTs, and /dev/serial/by-id symlinks.
 func (o *BugstSerialOpener) ListPorts() ([]string, error) {
-	list, err := serial.GetPortsList()
-	if err != nil {
-		return nil, nil
+	seen := make(map[string]struct{})
+	add := func(p string) {
+		if p == "" {
+			return
+		}
+		if _, err := os.Stat(p); err == nil {
+			seen[p] = struct{}{}
+		}
 	}
-	return list, nil
+
+	if detected, err := serial.GetPortsList(); err == nil {
+		for _, p := range detected {
+			add(p)
+		}
+	}
+
+	patterns := []string{
+		"/dev/serial/by-id/*",
+		"/dev/ttyUSB*",
+		"/dev/ttyACM*",
+		"/dev/ttyAMA*",
+		"/dev/ttyS[0-3]",
+		"/dev/cu.usb*",
+		"/dev/cu.SLAB*",
+	}
+	for _, pat := range patterns {
+		if matches, err := filepath.Glob(pat); err == nil {
+			for _, m := range matches {
+				add(m)
+			}
+		}
+	}
+
+	out := make([]string, 0, len(seen))
+	for p := range seen {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 var _ ports.SerialOpener = (*BugstSerialOpener)(nil)
