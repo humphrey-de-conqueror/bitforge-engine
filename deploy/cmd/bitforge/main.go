@@ -1,4 +1,3 @@
-
 package main
 
 import (
@@ -29,11 +28,11 @@ import (
 	"github.com/humphrey-de-conqueror/bitforge-engine/domains/stack_catalog"
 	catrepo "github.com/humphrey-de-conqueror/bitforge-engine/domains/stack_catalog/repositories"
 	"github.com/humphrey-de-conqueror/bitforge-engine/domains/target_session"
+	sessinfra "github.com/humphrey-de-conqueror/bitforge-engine/domains/target_session/infrastructure"
 	"github.com/humphrey-de-conqueror/bitforge-engine/gateway"
 	"github.com/humphrey-de-conqueror/bitforge-engine/mcp"
 	"github.com/humphrey-de-conqueror/bitforge-engine/shared/events"
 	"github.com/humphrey-de-conqueror/bitforge-engine/shared/ports"
-	sessinfra "github.com/humphrey-de-conqueror/bitforge-engine/domains/target_session/infrastructure"
 )
 
 type osProcessRunner struct{}
@@ -177,7 +176,7 @@ func main() {
 		catSvc,
 		osRunner,
 		&sessinfra.BugstSerialOpener{},
-		nil,
+		&sessinfra.OpenOCDDebugProbe{Runner: osRunner},
 		bus,
 	)
 
@@ -230,13 +229,11 @@ func main() {
 		_, _ = w.Write([]byte(`{"status":"ok","service":"bitforge-engine"}`))
 	})
 
-	// Global CORS middleware.
 	corsHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 
-		// Handle browser CORS preflight requests.
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

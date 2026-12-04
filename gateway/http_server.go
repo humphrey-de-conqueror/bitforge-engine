@@ -33,6 +33,45 @@ type Services struct {
 func NewHTTPHandler(s Services) http.Handler {
 	mux := http.NewServeMux()
 
+	// Secrets Vault (Metadata & Encrypted Write-Only Storage)
+	mux.HandleFunc("GET /api/v1/secrets", func(w http.ResponseWriter, r *http.Request) {
+		refs, err := s.Secrets.ListSecretRefs(r.Context())
+		if err == nil && refs == nil {
+			refs = []secretsv1.SecretMetadata{}
+		}
+		writeJSON(w, refs, err)
+	})
+
+	mux.HandleFunc("POST /api/v1/secrets", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Ref   secretsv1.SecretRef  `json:"ref"`
+			Kind  secretsv1.SecretKind `json:"kind"`
+			Label string               `json:"label"`
+			Value string               `json:"value"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		meta, err := s.Secrets.StoreSecret(r.Context(), secretsv1.StoreSecretCmd{
+			Ref:   body.Ref,
+			Kind:  body.Kind,
+			Label: body.Label,
+			Value: []byte(body.Value),
+		})
+		writeJSON(w, meta, err)
+	})
+
+	mux.HandleFunc("DELETE /api/v1/secrets", func(w http.ResponseWriter, r *http.Request) {
+		ref := secretsv1.SecretRef(r.URL.Query().Get("ref"))
+		if ref == "" {
+			http.Error(w, "query parameter 'ref' is required", http.StatusBadRequest)
+			return
+		}
+		err := s.Secrets.DeleteSecret(r.Context(), ref)
+		writeJSON(w, map[string]bool{"deleted": err == nil}, err)
+	})
+
 	// Catalog & Environment Probes
 	mux.HandleFunc("GET /api/v1/boards", func(w http.ResponseWriter, r *http.Request) {
 		boards, err := s.Catalog.ListBoards(r.Context())
@@ -71,6 +110,14 @@ func NewHTTPHandler(s Services) http.Handler {
 	})
 
 	// Projects & Builds
+	mux.HandleFunc("GET /api/v1/projects", func(w http.ResponseWriter, r *http.Request) {
+		profs, err := s.Project.ListProjectProfiles(r.Context())
+		if err == nil && profs == nil {
+			profs = []projectv1.ProjectProfile{}
+		}
+		writeJSON(w, profs, err)
+	})
+
 	mux.HandleFunc("POST /api/v1/projects", func(w http.ResponseWriter, r *http.Request) {
 		var prof projectv1.ProjectProfile
 		if err := json.NewDecoder(r.Body).Decode(&prof); err != nil {
