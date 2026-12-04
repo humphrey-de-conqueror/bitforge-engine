@@ -1,4 +1,3 @@
-
 package gateway
 
 import (
@@ -118,6 +117,7 @@ func NewHTTPHandler(s Services) http.Handler {
 			"BuildCompleted",
 			"BuildFailed",
 			"SessionOutputChunk",
+			"SessionClosed",
 			"FlashProgress",
 			"FlashCompleted",
 		}
@@ -226,6 +226,11 @@ func NewHTTPHandler(s Services) http.Handler {
 		)
 
 		writeJSON(w, map[string]bool{"ok": err == nil}, err)
+	})
+
+	mux.HandleFunc("DELETE /api/v1/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		err := s.Session.StopSession(r.Context(), r.PathValue("id"))
+		writeJSON(w, map[string]bool{"stopped": err == nil}, err)
 	})
 
 	mux.HandleFunc("POST /api/v1/flashing", func(w http.ResponseWriter, r *http.Request) {
